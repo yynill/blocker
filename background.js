@@ -286,3 +286,14 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         return true;
     }
 });
+
+// TEMPORARY, remove after use: one-time reset of today's unlock count so the
+// pause before an unlock is back to its 20-second start. The flag makes it
+// run only on the first start after this code was added.
+chrome.storage.local.get('resetOnce_20261221').then(({ resetOnce_20261221 }) => {
+    if (resetOnce_20261221) return;
+    chrome.storage.local.set({
+        siteUnlockStats: { date: todayKey(), count: 0, minutes: 0 },
+        resetOnce_20261221: true,
+    });
+});
