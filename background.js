@@ -214,6 +214,18 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
             sendResponse({ ok: true });
         })();
         return true;
+    } else if (message.action === 'getUnlockEnd') {
+        // For the countdown overlay (timer.js): when does this page get blocked again?
+        (async () => {
+            const domain = matchedBlockedDomain(message.hostname || '');
+            if (!domain) return sendResponse({ blocked: false });
+            const [{ unlockUntil = 0 }, siteUnlocks] = await Promise.all([
+                chrome.storage.sync.get('unlockUntil'),
+                getSiteUnlocks(),
+            ]);
+            sendResponse({ blocked: true, until: Math.max(unlockUntil, siteUnlocks[domain]?.until || 0) });
+        })();
+        return true;
     } else if (message.action === 'getSiteUnlockInfo') {
         siteUnlockInfo(message.hostname).then(sendResponse);
         return true;
