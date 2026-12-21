@@ -47,7 +47,13 @@ fetch(chrome.runtime.getURL('content.json'))
       const backdrop = document.getElementById('backdrop');
       backdrop.style.backgroundImage = `url("${src}")`;
       const probe = new Image();
-      probe.onload = () => backdrop.classList.toggle('tall', probe.naturalWidth < probe.naturalHeight);
+      probe.onload = () => {
+        const tall = probe.naturalWidth < probe.naturalHeight;
+        backdrop.classList.toggle('tall', tall);
+        const fill = document.getElementById('backdrop-fill');
+        fill.style.backgroundImage = `url("${src}")`;
+        fill.classList.toggle('visible', tall);
+      };
       probe.src = src;
     }
   });

@@ -23,15 +23,27 @@
 
         /* The image is the page. Wide images fill the screen; tall ones are
            shown whole at full height, since cropping them to a wide screen
-           would throw most of the picture away. */
-        .backdrop {
+           would throw most of the picture away. The space left at their
+           sides is filled by a blurred, darkened copy of the same image. */
+        .backdrop,
+        .backdrop-fill {
             position: fixed;
             inset: 0;
-            background: #000 center / cover no-repeat;
+            background: center / cover no-repeat;
         }
 
         .backdrop.tall {
             background-size: contain;
+        }
+
+        .backdrop-fill {
+            display: none;
+            inset: -12%;
+            filter: blur(48px) brightness(0.55) saturate(1.3);
+        }
+
+        .backdrop-fill.visible {
+            display: block;
         }
 
         .window {
@@ -304,6 +316,7 @@
 </head>
 
 <body>
+    <div class="backdrop-fill" id="backdrop-fill"></div>
     <div class="backdrop" id="backdrop"></div>
     <div class="window" id="window">
         <div class="titlebar" id="titlebar">
