@@ -54,3 +54,120 @@ document.getElementById('close-btn').addEventListener('click', () => {
     if (tab) chrome.tabs.remove(tab.id);
   });
 });
+
+// --- Unlock this site -------------------------------------------------
+// Flow: name the task -> pick a time box -> sit through a pause looking at
+// your own words -> open. The pause is what kills an impulse; the stated
+// task and the time box are what keep a real visit from turning into a drift.
+
+const blockedHostname = params.get('domain') || '';
+const needBtn = document.getElementById('need-btn');
+const unlockPanel = document.getElementById('unlock-panel');
+const stepReason = document.getElementById('step-reason');
+const stepWait = document.getElementById('step-wait');
+const reasonInput = document.getElementById('reason-input');
+const durationsEl = document.getElementById('durations');
+const unlockStatsEl = document.getElementById('unlock-stats');
+const reasonContinueBtn = document.getElementById('reason-continue');
+const waitHeadingEl = document.getElementById('wait-heading');
+const statedReasonEl = document.getElementById('stated-reason');
+const unlockProgressEl = document.getElementById('progress-fill');
+const waitLabelEl = document.getElementById('wait-label');
+const goBtn = document.getElementById('go-btn');
+const panelErrorEl = document.getElementById('panel-error');
+
+let unlockInfo = null;
+let chosenMinutes = null;
+
+function send(message) {
+  return new Promise(resolve => chrome.runtime.sendMessage(message, resolve));
+}
+
+function formatWait(ms) {
+  const s = Math.ceil(ms / 1000);
+  return s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${String(s % 60).padStart(2, '0')}s`;
+}
+
+function updateContinueState() {
+  const longEnough = reasonInput.value.trim().length >= unlockInfo.minReasonLength;
+  reasonContinueBtn.disabled = !(longEnough && chosenMinutes);
+}
+
+needBtn.addEventListener('click', async () => {
+  unlockInfo = await send({ action: 'getSiteUnlockInfo', hostname: blockedHostname });
+  if (!unlockInfo || !unlockInfo.ok) return;
+
+  durationsEl.innerHTML = '';
+  for (const minutes of unlockInfo.options) {
+    const btn = document.createElement('button');
+    btn.textContent = `${minutes} min`;
+    btn.addEventListener('click', () => {
+      chosenMinutes = minutes;
+      for (const b of durationsEl.children) b.classList.toggle('selected', b === btn);
+      updateContinueState();
+    });
+    durationsEl.appendChild(btn);
+  }
+
+  const nth = unlockInfo.count + 1;
+  const sofar = unlockInfo.count > 0
+    ? `Unlock #${nth} today, ${unlockInfo.minutes} min so far. `
+    : 'First unlock today. ';
+  unlockStatsEl.textContent = sofar
+    + `The pause before it opens is ${formatWait(unlockInfo.waitMs)} and doubles every time.`
+    + (unlockInfo.focus ? ' Home feed, Shorts and recommendations stay hidden.' : '');
+
+  document.body.classList.add('unlocking');
+  needBtn.style.display = 'none';
+  unlockPanel.classList.add('visible');
+  stepReason.classList.add('visible');
+  reasonInput.focus();
+});
+
+reasonInput.addEventListener('input', updateContinueState);
+
+reasonContinueBtn.addEventListener('click', async () => {
+  const reason = reasonInput.value.trim();
+  const r = await send({
+    action: 'requestSiteUnlock', hostname: blockedHostname, reason, minutes: chosenMinutes,
+  });
+  if (!r || !r.ok) return;
+
+  stepReason.classList.remove('visible');
+  stepWait.classList.add('visible');
+  waitHeadingEl.textContent = `You said you need ${unlockInfo.domain} for ${chosenMinutes} minutes to:`;
+  statedReasonEl.textContent = reason;
+  goBtn.textContent = `Open ${unlockInfo.domain} for ${chosenMinutes} min`;
+  runWait(r.waitMs);
+});
+
+// Only time spent looking at this tab counts. Otherwise the pause could be
+// started and then skipped by scrolling something else until it's over.
+function runWait(waitMs) {
+  let watched = 0;
+  let last = Date.now();
+  const timer = setInterval(() => {
+    const now = Date.now();
+    if (document.visibilityState === 'visible') watched += now - last;
+    last = now;
+    const remaining = waitMs - watched;
+    unlockProgressEl.style.width = `${Math.min(100, (watched / waitMs) * 100)}%`;
+    if (remaining > 0) {
+      waitLabelEl.textContent = `Still true? ${formatWait(remaining)} — pauses when you leave this tab.`;
+      return;
+    }
+    clearInterval(timer);
+    waitLabelEl.textContent = 'Do that one thing, then leave. It locks again by itself.';
+    goBtn.disabled = false;
+  }, 100);
+}
+
+goBtn.addEventListener('click', async () => {
+  goBtn.disabled = true;
+  const r = await send({ action: 'confirmSiteUnlock', url: savedUrl });
+  if (r && r.ok) {
+    location.replace(savedUrl || `https://${blockedHostname}/`);
+  } else {
+    panelErrorEl.textContent = 'That did not go through. Reload this page and try again.';
+  }
+});

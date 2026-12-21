@@ -3,19 +3,29 @@
 const BLOCKED_SITES = [
     'linkedin.com', 'x.com', 'twitter.com', 'youtube.com', 'instagram.com',
     'facebook.com', 'reddit.com', 'tiktok.com', 'twitch.tv', 'netflix.com',
-    'disneyplus.com', 'pinterest.com', 'openfront.io',
+    'disneyplus.com', 'pinterest.com', 'openfront.io', 'crunchyroll.com',
 ];
 
 chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true }).catch(console.error);
 
 const MAX_HISTORY = 50;
 const UNLOCK_MS = 60 * 60 * 1000;
-const QUICK_UNLOCK_MS = 90 * 1000;
 const CODE_TTL_MS = 3 * 60 * 1000;
 // Excludes 0/O/1/I/L — characters that get misread when hand-typing a code
 // off the screen, which would add friction for the wrong reason.
 const CODE_CHARS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 const CODE_LENGTH = 8;
+
+// Single-site unlock, started from the blocked page itself. The cost is
+// meant to be tiny for a real need and annoying for a habit: you name the
+// task, pick a time box, and sit through a pause that doubles with every
+// unlock you've already taken today.
+const SITE_UNLOCK_MINUTES = [5, 15, 30];
+const SITE_WAIT_BASE_MS = 20 * 1000;
+const SITE_WAIT_MAX_MS = 5 * 60 * 1000;
+const MIN_REASON_LENGTH = 15;
+// Sites where an unlock also strips the feed/recommendations (see focus.js).
+const FOCUS_SITES = ['youtube.com'];
 
 function generateCode() {
     let code = '';
@@ -35,35 +45,76 @@ function matchedBlockedDomain(hostname) {
 
 // Skips logging a duplicate entry if the same URL got blocked again within
 // a few seconds (page reloads/redirect loops shouldn't spam the history).
-async function addToHistory(url, domain) {
+async function addToHistory(url, domain, extra = {}) {
     const { blockedHistory = [] } = await chrome.storage.local.get('blockedHistory');
     const now = Date.now();
     const last = blockedHistory[0];
-    if (last && last.url === url && now - last.time < 3000) return;
+    if (!extra.type && last && !last.type && last.url === url && now - last.time < 3000) return;
 
-    blockedHistory.unshift({ url, domain, time: now });
+    blockedHistory.unshift({ url, domain, time: now, ...extra });
     blockedHistory.length = Math.min(blockedHistory.length, MAX_HISTORY);
     await chrome.storage.local.set({ blockedHistory });
 }
 
 function todayKey() {
     const d = new Date();
-    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;
 }
 
-// Counter resets itself by comparing the stored date to today rather than
-// via an alarm/cron — cheaper and can't drift if the worker was asleep at midnight.
-async function bumpQuickCheckCount() {
-    const today = todayKey();
-    const { quickCheckStats = {} } = await chrome.storage.local.get('quickCheckStats');
-    const count = (quickCheckStats.date === today ? quickCheckStats.count : 0) + 1;
-    await chrome.storage.local.set({ quickCheckStats: { date: today, count } });
-    return count;
+// Resets by comparing the stored date to today instead of a midnight alarm,
+// which could be missed while the worker is asleep.
+async function getSiteUnlockStats() {
+    const { siteUnlockStats = {} } = await chrome.storage.local.get('siteUnlockStats');
+    return siteUnlockStats.date === todayKey()
+        ? siteUnlockStats
+        : { date: todayKey(), count: 0, minutes: 0 };
 }
 
-async function getQuickCheckCount() {
-    const { quickCheckStats = {} } = await chrome.storage.local.get('quickCheckStats');
-    return quickCheckStats.date === todayKey() ? quickCheckStats.count : 0;
+function siteWaitMs(countToday) {
+    return Math.min(SITE_WAIT_MAX_MS, SITE_WAIT_BASE_MS * 2 ** countToday);
+}
+
+async function getSiteUnlocks() {
+    const { siteUnlocks = {} } = await chrome.storage.local.get('siteUnlocks');
+    return siteUnlocks;
+}
+
+// One alarm serves the full unlock and every single-site unlock: it is
+// always set to whichever of them ends next, and re-armed after it fires.
+async function scheduleUnlockAlarm() {
+    const [{ unlockUntil = 0 }, siteUnlocks] = await Promise.all([
+        chrome.storage.sync.get('unlockUntil'),
+        getSiteUnlocks(),
+    ]);
+    const now = Date.now();
+    const live = Object.fromEntries(Object.entries(siteUnlocks).filter(([, u]) => u.until > now));
+    if (Object.keys(live).length !== Object.keys(siteUnlocks).length) {
+        await chrome.storage.local.set({ siteUnlocks: live });
+    }
+    const ends = [unlockUntil, ...Object.values(live).map(u => u.until)].filter(t => t > now);
+    if (ends.length === 0) return chrome.alarms.clear(UNLOCK_END_ALARM);
+    return chrome.alarms.create(UNLOCK_END_ALARM, { when: Math.min(...ends) });
+}
+
+async function blockAllTabsIfNeeded() {
+    const tabs = await chrome.tabs.query({});
+    await Promise.all(tabs.map(tab => blockTabIfNeeded(tab.id, tab.url)));
+}
+
+async function siteUnlockInfo(hostname) {
+    const domain = matchedBlockedDomain(hostname || '');
+    if (!domain) return { ok: false, reason: 'not-blocked' };
+    const stats = await getSiteUnlockStats();
+    return {
+        ok: true,
+        domain,
+        count: stats.count,
+        minutes: stats.minutes,
+        waitMs: siteWaitMs(stats.count),
+        options: SITE_UNLOCK_MINUTES,
+        minReasonLength: MIN_REASON_LENGTH,
+        focus: FOCUS_SITES.includes(domain),
+    };
 }
 
 const UNLOCK_END_ALARM = 'unlockEnd';
@@ -84,6 +135,9 @@ async function blockTabIfNeeded(tabId, url) {
     const { unlockUntil = 0 } = await chrome.storage.sync.get('unlockUntil');
     if (Date.now() < unlockUntil) return;
 
+    const siteUnlock = (await getSiteUnlocks())[blockedDomain];
+    if (siteUnlock && Date.now() < siteUnlock.until) return;
+
     addToHistory(url, hostname);
     const interstitial = chrome.runtime.getURL('blocked.html')
         + '?domain=' + encodeURIComponent(hostname)
@@ -102,15 +156,13 @@ chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
 // reliably even if the worker napped for the whole hour.
 chrome.alarms.onAlarm.addListener(async (alarm) => {
     if (alarm.name !== UNLOCK_END_ALARM) return;
-    const tabs = await chrome.tabs.query({});
-    for (const tab of tabs) blockTabIfNeeded(tab.id, tab.url);
+    await blockAllTabsIfNeeded();
+    await scheduleUnlockAlarm();
 });
 
 // Covers the case where the service worker restarts (extension reload,
 // browser restart) mid-unlock and the alarm never got created for this run.
-chrome.storage.sync.get('unlockUntil').then(({ unlockUntil = 0 }) => {
-    if (Date.now() < unlockUntil) chrome.alarms.create(UNLOCK_END_ALARM, { when: unlockUntil });
-});
+scheduleUnlockAlarm();
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     if (message.action === 'getBlockedSites') {
@@ -138,40 +190,72 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
             const unlockUntil = Date.now() + UNLOCK_MS;
             await Promise.all([
                 chrome.storage.sync.set({ unlockUntil, unlockSource: 'full' }),
-                chrome.alarms.create(UNLOCK_END_ALARM, { when: unlockUntil }),
                 chrome.storage.session.remove(['pendingCode', 'pendingCodeExpiresAt']),
             ]);
+            await scheduleUnlockAlarm();
             sendResponse({ ok: true, unlockUntil });
         });
         return true;
-    } else if (message.action === 'quickUnlock') {
-        // No wait, no code — for a genuinely brief check. Extends rather than
-        // shortens an existing unlock, so it can never cut a longer one down —
-        // but re-clicking while a quick unlock is already running pushes
-        // "now + QUICK_UNLOCK_MS" past the current end time, which resets the
-        // countdown back to a fresh QUICK_UNLOCK_MS.
-        chrome.storage.sync.get('unlockUntil').then(async ({ unlockUntil = 0 }) => {
-            const newUntil = Math.max(unlockUntil, Date.now() + QUICK_UNLOCK_MS);
-            const count = await bumpQuickCheckCount();
-            await Promise.all([
-                chrome.storage.sync.set({ unlockUntil: newUntil, unlockSource: 'quick' }),
-                chrome.alarms.create(UNLOCK_END_ALARM, { when: newUntil }),
-            ]);
-            sendResponse({ ok: true, unlockUntil: newUntil, count });
-        });
-        return true;
-    } else if (message.action === 'getQuickCheckCount') {
-        getQuickCheckCount().then(count => sendResponse({ count }));
-        return true;
     } else if (message.action === 'relock') {
-        Promise.all([
-            chrome.storage.sync.set({ unlockUntil: 0, unlockSource: null }),
-            chrome.alarms.clear(UNLOCK_END_ALARM),
-        ]).then(async () => {
-            const tabs = await chrome.tabs.query({});
-            await Promise.all(tabs.map(tab => blockTabIfNeeded(tab.id, tab.url)));
+        // With a domain: end just that site's unlock. Without: lock everything.
+        (async () => {
+            if (message.domain) {
+                const siteUnlocks = await getSiteUnlocks();
+                delete siteUnlocks[message.domain];
+                await chrome.storage.local.set({ siteUnlocks });
+            } else {
+                await Promise.all([
+                    chrome.storage.sync.set({ unlockUntil: 0, unlockSource: null }),
+                    chrome.storage.local.set({ siteUnlocks: {} }),
+                ]);
+            }
+            await scheduleUnlockAlarm();
+            await blockAllTabsIfNeeded();
             sendResponse({ ok: true });
-        });
+        })();
+        return true;
+    } else if (message.action === 'getSiteUnlockInfo') {
+        siteUnlockInfo(message.hostname).then(sendResponse);
+        return true;
+    } else if (message.action === 'requestSiteUnlock') {
+        // The pause starts here, after the reason and time box are fixed, so
+        // it is spent looking at your own stated reason rather than at a form.
+        (async () => {
+            const info = await siteUnlockInfo(message.hostname);
+            if (!info.ok) return sendResponse(info);
+            const reason = (message.reason || '').trim();
+            if (reason.length < MIN_REASON_LENGTH) return sendResponse({ ok: false, reason: 'reason-too-short' });
+            if (!SITE_UNLOCK_MINUTES.includes(message.minutes)) return sendResponse({ ok: false, reason: 'bad-duration' });
+            const pending = {
+                domain: info.domain, reason, minutes: message.minutes,
+                startedAt: Date.now(), waitMs: info.waitMs,
+            };
+            await chrome.storage.session.set({ ['siteUnlockPending_' + sender.tab.id]: pending });
+            sendResponse({ ok: true, waitMs: info.waitMs });
+        })();
+        return true;
+    } else if (message.action === 'confirmSiteUnlock') {
+        (async () => {
+            const key = 'siteUnlockPending_' + sender.tab.id;
+            const { [key]: pending } = await chrome.storage.session.get(key);
+            if (!pending) return sendResponse({ ok: false, reason: 'no-request' });
+            if (Date.now() - pending.startedAt < pending.waitMs) return sendResponse({ ok: false, reason: 'too-early' });
+
+            const now = Date.now();
+            const until = now + pending.minutes * 60 * 1000;
+            const [siteUnlocks, stats] = await Promise.all([getSiteUnlocks(), getSiteUnlockStats()]);
+            siteUnlocks[pending.domain] = { until, reason: pending.reason, minutes: pending.minutes, startedAt: now };
+            await Promise.all([
+                chrome.storage.local.set({
+                    siteUnlocks,
+                    siteUnlockStats: { date: stats.date, count: stats.count + 1, minutes: stats.minutes + pending.minutes },
+                }),
+                chrome.storage.session.remove(key),
+                addToHistory(message.url || '', pending.domain, { type: 'unlock', reason: pending.reason, minutes: pending.minutes }),
+            ]);
+            await scheduleUnlockAlarm();
+            sendResponse({ ok: true, until });
+        })();
         return true;
     }
 });

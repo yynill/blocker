@@ -1,0 +1,18 @@
+/* Applied only while html has .pom-focus (set by focus.js). */
+
+/* Home feed */
+html.pom-focus ytd-browse[page-subtype="home"] ytd-rich-grid-renderer,
+/* "Up next" sidebar and end-of-video suggestions */
+html.pom-focus #secondary #related,
+html.pom-focus ytd-watch-next-secondary-results-renderer,
+html.pom-focus .ytp-endscreen-content,
+html.pom-focus .ytp-ce-element,
+html.pom-focus .ytp-autonav-endscreen-upnext-container,
+/* Shorts shelves and nav entries */
+html.pom-focus ytd-reel-shelf-renderer,
+html.pom-focus ytd-rich-shelf-renderer[is-shorts],
+html.pom-focus ytd-rich-section-renderer:has(ytd-rich-shelf-renderer[is-shorts]),
+html.pom-focus ytd-guide-entry-renderer:has(a[title="Shorts"]),
+html.pom-focus ytd-mini-guide-entry-renderer:has(a[title="Shorts"]) {
+    display: none !important;
+}

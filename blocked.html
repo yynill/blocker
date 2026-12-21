@@ -122,6 +122,138 @@
             color: #5cb85c;
             border-color: #2d5a2d;
         }
+
+        .actions {
+            display: flex;
+            justify-content: center;
+            gap: 10px;
+        }
+
+        /* Deliberately the quieter of the two buttons: leaving is the default. */
+        .need-btn {
+            border-color: transparent;
+            color: #4a4a4a;
+        }
+
+        .unlock-panel {
+            display: none;
+            flex-direction: column;
+            gap: 14px;
+            width: min(460px, 100%);
+            margin: 0 auto 24px;
+            padding: 22px;
+            border: 1px solid #262626;
+            border-radius: 12px;
+            background: #0c0c0c;
+            text-align: left;
+        }
+
+        .unlock-panel.visible {
+            display: flex;
+        }
+
+        .step {
+            display: none;
+            flex-direction: column;
+            gap: 14px;
+        }
+
+        .step.visible {
+            display: flex;
+        }
+
+        .panel-title {
+            font-size: 16px;
+            font-weight: 600;
+            color: #fff;
+        }
+
+        .panel-note {
+            font-size: 12px;
+            line-height: 1.5;
+            color: #777;
+        }
+
+        .reason-input {
+            width: 100%;
+            min-height: 64px;
+            padding: 10px 12px;
+            background: #111;
+            border: 1px solid #333;
+            border-radius: 8px;
+            color: #e8e8e8;
+            font: inherit;
+            font-size: 14px;
+            resize: none;
+        }
+
+        .reason-input:focus {
+            outline: none;
+            border-color: #666;
+        }
+
+        .durations {
+            display: flex;
+            gap: 8px;
+        }
+
+        .durations button {
+            flex: 1;
+            padding: 10px 0;
+        }
+
+        .durations button.selected {
+            color: #fff;
+            border-color: #888;
+            background: #1c1c1c;
+        }
+
+        .primary-btn {
+            color: #ddd;
+            border-color: #555;
+        }
+
+        .primary-btn:disabled {
+            color: #444;
+            border-color: #262626;
+            cursor: default;
+        }
+
+        .stated-reason {
+            font-size: 18px;
+            line-height: 1.35;
+            color: #fff;
+            overflow-wrap: anywhere;
+        }
+
+        .progress-track {
+            height: 4px;
+            background: #1c1c1c;
+            border-radius: 2px;
+            overflow: hidden;
+        }
+
+        .progress-fill {
+            height: 100%;
+            width: 0%;
+            background: #888;
+        }
+
+        .panel-error {
+            font-size: 12px;
+            color: #d9534f;
+            min-height: 14px;
+        }
+
+        body.unlocking .blocked-image {
+            display: none;
+        }
+
+        body.unlocking h1 {
+            font-size: clamp(22px, 3vw, 40px);
+            color: #666;
+            margin-bottom: 20px;
+        }
     </style>
 </head>
 
@@ -134,7 +266,30 @@
             <a class="saved-url" id="saved-url" href="#"></a>
             <button class="copy-btn" id="copy-btn">Copy link</button>
         </div>
-        <button id="close-btn">Close this tab</button>
+        <div class="unlock-panel" id="unlock-panel">
+            <div class="step" id="step-reason">
+                <div class="panel-title">What exactly are you here to do?</div>
+                <textarea class="reason-input" id="reason-input" spellcheck="false"
+                    placeholder="One concrete task, e.g. &quot;watch the geometry nodes tutorial for the gear model&quot;"></textarea>
+                <div class="durations" id="durations"></div>
+                <div class="panel-note" id="unlock-stats"></div>
+                <button class="primary-btn" id="reason-continue" disabled>Continue</button>
+            </div>
+            <div class="step" id="step-wait">
+                <div class="panel-note" id="wait-heading"></div>
+                <div class="stated-reason" id="stated-reason"></div>
+                <div class="progress-track">
+                    <div class="progress-fill" id="progress-fill"></div>
+                </div>
+                <div class="panel-note" id="wait-label"></div>
+                <button class="primary-btn" id="go-btn" disabled>Open</button>
+                <div class="panel-error" id="panel-error"></div>
+            </div>
+        </div>
+        <div class="actions">
+            <button id="close-btn">Close this tab</button>
+            <button class="need-btn" id="need-btn">I actually need this page</button>
+        </div>
     </div>
     <script src="blocked.js"></script>
 </body>

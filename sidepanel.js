@@ -1,8 +1,5 @@
 const unlockBtn      = document.getElementById('unlock-btn');
 const relockBtn      = document.getElementById('relock-btn');
-const quickBtn       = document.getElementById('quick-btn');
-const quickLabelEl   = document.getElementById('quick-label');
-const quickCountEl   = document.getElementById('quick-count');
 const waitPanel      = document.getElementById('wait-panel');
 const waitLabelEl    = document.getElementById('wait-label');
 const progressFillEl = document.getElementById('progress-fill');
@@ -41,7 +38,13 @@ function renderHistory(blockedHistory) {
     historyListEl.innerHTML = '<div class="empty">Nothing blocked yet.</div>';
     return;
   }
-  historyListEl.innerHTML = blockedHistory.map(entry => `
+  historyListEl.innerHTML = blockedHistory.map(entry => entry.type === 'unlock' ? `
+    <div class="history-row">
+      <div class="history-domain">🔓 ${escapeHtml(entry.domain)} · ${entry.minutes} min</div>
+      <div class="history-time">${new Date(entry.time).toLocaleString()}</div>
+      <div class="history-reason">${escapeHtml(entry.reason)}</div>
+    </div>
+  ` : `
     <div class="history-row">
       <div class="history-domain">${escapeHtml(entry.domain)}</div>
       <div class="history-time">${new Date(entry.time).toLocaleString()}</div>
@@ -64,6 +67,42 @@ chrome.storage.onChanged.addListener((changes, area) => {
     renderHistory(changes.blockedHistory.newValue || []);
   }
 });
+
+// Single-site unlocks started from a blocked page: show what is open, why,
+// and for how much longer, with a way to end each one early.
+const siteUnlocksEl = document.getElementById('site-unlocks');
+let siteUnlocks = {};
+
+function renderSiteUnlocks() {
+  const now = Date.now();
+  const live = Object.entries(siteUnlocks).filter(([, u]) => u.until > now);
+  siteUnlocksEl.innerHTML = live.map(([domain, u]) => `
+    <div class="site-unlock">
+      <div class="site-unlock-text">
+        <div>🔓 ${escapeHtml(domain)} · ${formatRemaining(u.until - now)} left</div>
+        <div class="site-unlock-reason" title="${escapeHtml(u.reason)}">${escapeHtml(u.reason)}</div>
+      </div>
+      <button data-domain="${escapeHtml(domain)}">Lock</button>
+    </div>
+  `).join('');
+}
+
+siteUnlocksEl.addEventListener('click', e => {
+  const domain = e.target.dataset && e.target.dataset.domain;
+  if (domain) chrome.runtime.sendMessage({ action: 'relock', domain });
+});
+
+chrome.storage.local.get('siteUnlocks').then(r => {
+  siteUnlocks = r.siteUnlocks || {};
+  renderSiteUnlocks();
+});
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area === 'local' && changes.siteUnlocks) {
+    siteUnlocks = changes.siteUnlocks.newValue || {};
+    renderSiteUnlocks();
+  }
+});
+setInterval(renderSiteUnlocks, 1000);
 
 const WAIT_MS = 60 * 1000;
 
@@ -97,10 +136,6 @@ function stopWait() {
   waitInterval = null;
 }
 
-function renderQuickCount(count) {
-  quickCountEl.textContent = count > 0 ? ` · ${count} today` : '';
-}
-
 function showIdle() {
   stopUnlockCountdown();
   stopCodeCountdown();
@@ -114,8 +149,6 @@ function showIdle() {
   unlockBtn.disabled = false;
   unlockBtn.textContent = '🔓 Unlock everything (1h)';
   relockBtn.classList.remove('visible');
-  quickBtn.classList.remove('hidden');
-  quickLabelEl.textContent = '⏱️ Quick check (90s)';
 }
 
 function renderUnlockState() {
@@ -127,15 +160,6 @@ function renderUnlockState() {
     unlockBtn.disabled = true;
     unlockBtn.textContent = `🔓 Unlocked — ${formatRemaining(remaining)} left`;
     relockBtn.classList.add('visible');
-    if (unlockSource === 'quick') {
-      // Stays visible and clickable during a quick unlock so clicking again
-      // resets the countdown back to a fresh 90s instead of being stuck
-      // watching it run out.
-      quickBtn.classList.remove('hidden');
-      quickLabelEl.textContent = '🔄 Reset to 90s';
-    } else {
-      quickBtn.classList.add('hidden');
-    }
   } else {
     showIdle();
   }
@@ -204,21 +228,6 @@ unlockBtn.addEventListener('click', () => {
 
 waitCancelBtn.addEventListener('click', showIdle);
 
-quickBtn.addEventListener('click', () => {
-  if (quickBtn.disabled) return;
-  quickBtn.disabled = true;
-  chrome.runtime.sendMessage({ action: 'quickUnlock' }, r => {
-    quickBtn.disabled = false;
-    if (r && r.ok) {
-      unlockUntil = r.unlockUntil;
-      unlockSource = 'quick';
-      renderQuickCount(r.count);
-      renderUnlockState();
-      startUnlockCountdown();
-    }
-  });
-});
-
 relockBtn.addEventListener('click', () => {
   relockBtn.disabled = true;
   chrome.runtime.sendMessage({ action: 'relock' }, () => {
@@ -280,10 +289,6 @@ chrome.runtime.sendMessage({ action: 'getBlockedSites' }, r => {
     renderUnlockState();
     startUnlockCountdown();
   }
-});
-
-chrome.runtime.sendMessage({ action: 'getQuickCheckCount' }, r => {
-  renderQuickCount((r && r.count) || 0);
 });
 
 loadHistory();
