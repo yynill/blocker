@@ -3,7 +3,7 @@
 const fs = require('fs');
 const path = require('path');
 
-const IMAGE_EXTENSIONS = new Set(['.jpg', '.jpeg', '.png', '.gif', '.webp']);
+const IMAGE_EXTENSIONS = new Set(['.jpg', '.jpeg', '.png', '.gif', '.webp', '.avif']);
 const imagesDir = path.join(__dirname, 'images');
 const contentFile = path.join(__dirname, 'content.json');
 
