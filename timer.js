@@ -23,6 +23,23 @@
     return new Date(time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
   }
 
+  // Today shows as a time, older entries as a date.
+  function when(time) {
+    const d = new Date(time);
+    return d.toDateString() === new Date().toDateString()
+      ? clock(time)
+      : d.toLocaleDateString([], { day: 'numeric', month: 'short' });
+  }
+
+  function shortUrl(url) {
+    try {
+      const u = new URL(url);
+      return u.hostname.replace(/^www\./, '') + (u.pathname === '/' ? '' : u.pathname);
+    } catch {
+      return url;
+    }
+  }
+
   function el(tag, className, text) {
     const node = document.createElement(tag);
     if (className) node.className = className;
@@ -65,6 +82,9 @@
       .reason { margin: 0 0 10px; padding: 8px 10px; background: rgba(255, 255, 255, 0.08); border-radius: 8px; overflow-wrap: anywhere; }
       .row { display: flex; justify-content: space-between; gap: 12px; padding: 2px 0; }
       .row span:first-child { color: #aaa; }
+      .title { margin: 12px 0 4px; color: #aaa; font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; }
+      .row.page span:first-child { color: #fff; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .row.page span:last-child { color: #aaa; flex: none; }
       .relock {
         all: unset; box-sizing: border-box; width: 100%; margin-top: 12px; padding: 9px;
         text-align: center; font-weight: 600; cursor: pointer;
@@ -109,6 +129,16 @@
     if (fullUntil) parts.push(row('Full unlock until', clock(fullUntil)));
     parts.push(row('Blocked again at', clock(info.until)));
     parts.push(row('Unlocks today', `${today.count} (${today.minutes} min)`));
+
+    if (info.recent.length > 0) {
+      parts.push(el('div', 'title', 'Recently blocked'));
+      for (const page of info.recent) {
+        const line = row(shortUrl(page.url), when(page.time));
+        line.classList.add('page');
+        line.title = page.url;
+        parts.push(line);
+      }
+    }
 
     // A full unlock covers every site, so it can only be ended for all of them.
     const relock = el('button', 'relock', fullUntil ? 'Lock everything again' : 'Block this site again');

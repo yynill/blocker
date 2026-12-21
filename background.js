@@ -24,6 +24,8 @@ const SITE_UNLOCK_MINUTES = [5, 15, 30];
 const SITE_WAIT_BASE_MS = 20 * 1000;
 const SITE_WAIT_MAX_MS = 5 * 60 * 1000;
 const MIN_REASON_LENGTH = 15;
+// How many recently blocked pages the countdown menu lists (see timer.js).
+const RECENT_IN_OVERLAY = 5;
 // Sites where an unlock also strips the feed/recommendations (see focus.js).
 const FOCUS_SITES = ['youtube.com'];
 
@@ -226,9 +228,14 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
             const now = Date.now();
             const site = siteUnlocks[domain]?.until > now ? siteUnlocks[domain] : null;
             const fullUntil = unlockUntil > now ? unlockUntil : 0;
-            const stats = await getSiteUnlockStats();
+            const [stats, { blockedHistory = [] }] = await Promise.all([
+                getSiteUnlockStats(),
+                chrome.storage.local.get('blockedHistory'),
+            ]);
             sendResponse({
                 blocked: true, domain, site, fullUntil,
+                recent: blockedHistory.filter(entry => !entry.type).slice(0, RECENT_IN_OVERLAY)
+                    .map(({ url, time }) => ({ url, time })),
                 until: Math.max(fullUntil, site?.until || 0),
                 today: { count: stats.count, minutes: stats.minutes },
             });
