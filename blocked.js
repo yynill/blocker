@@ -43,16 +43,78 @@ fetch(chrome.runtime.getURL('content.json'))
     }
 
     if (images.length > 0) {
-      const imgEl = document.getElementById('blocked-image');
-      imgEl.src = chrome.runtime.getURL('images/' + pickRandomExcluding(images, 'lastBlockedImage'));
-      imgEl.classList.add('visible');
+      const src = chrome.runtime.getURL('images/' + pickRandomExcluding(images, 'lastBlockedImage'));
+      const backdrop = document.getElementById('backdrop');
+      backdrop.style.backgroundImage = `url("${src}")`;
+      const probe = new Image();
+      probe.onload = () => backdrop.classList.toggle('tall', probe.naturalWidth < probe.naturalHeight);
+      probe.src = src;
     }
   });
 
-document.getElementById('close-btn').addEventListener('click', () => {
+function closeTab() {
   chrome.tabs.getCurrent(tab => {
     if (tab) chrome.tabs.remove(tab.id);
   });
+}
+document.getElementById('close-btn').addEventListener('click', closeTab);
+document.getElementById('close-light').addEventListener('click', closeTab);
+
+// --- Movable window ----------------------------------------------------
+const windowEl = document.getElementById('window');
+const titlebarEl = document.getElementById('titlebar');
+
+// Keeps the whole window on screen, also when it grows (unlock form opens)
+// or the browser is resized after it was dragged somewhere.
+function placeWindow(left, top) {
+  const maxLeft = Math.max(0, window.innerWidth - windowEl.offsetWidth);
+  const maxTop = Math.max(0, window.innerHeight - windowEl.offsetHeight);
+  windowEl.style.left = Math.min(Math.max(0, left), maxLeft) + 'px';
+  windowEl.style.top = Math.min(Math.max(0, top), maxTop) + 'px';
+}
+
+// Until the first drag the window is placed by CSS (bottom centre). From
+// then on it is pinned by its top-left corner instead.
+function pinWindow() {
+  const rect = windowEl.getBoundingClientRect();
+  windowEl.style.transform = 'none';
+  windowEl.style.bottom = 'auto';
+  placeWindow(rect.left, rect.top);
+  return rect;
+}
+
+titlebarEl.addEventListener('pointerdown', e => {
+  if (e.button !== 0 || e.target.closest('.lights')) return;
+  const rect = pinWindow();
+  const offsetX = e.clientX - rect.left;
+  const offsetY = e.clientY - rect.top;
+  windowEl.classList.add('dragging');
+  titlebarEl.setPointerCapture(e.pointerId);
+
+  const move = ev => placeWindow(ev.clientX - offsetX, ev.clientY - offsetY);
+  const stop = () => {
+    windowEl.classList.remove('dragging');
+    titlebarEl.removeEventListener('pointermove', move);
+    titlebarEl.removeEventListener('pointerup', stop);
+    titlebarEl.removeEventListener('pointercancel', stop);
+  };
+  titlebarEl.addEventListener('pointermove', move);
+  titlebarEl.addEventListener('pointerup', stop);
+  titlebarEl.addEventListener('pointercancel', stop);
+});
+
+function keepWindowOnScreen() {
+  if (windowEl.style.top) placeWindow(windowEl.offsetLeft, windowEl.offsetTop);
+}
+new ResizeObserver(keepWindowOnScreen).observe(windowEl);
+window.addEventListener('resize', keepWindowOnScreen);
+
+function toggleCollapsed() {
+  windowEl.classList.toggle('collapsed');
+}
+document.getElementById('collapse-light').addEventListener('click', toggleCollapsed);
+titlebarEl.addEventListener('dblclick', e => {
+  if (!e.target.closest('.lights')) toggleCollapsed();
 });
 
 // --- Unlock this site -------------------------------------------------
@@ -117,7 +179,6 @@ needBtn.addEventListener('click', async () => {
     + `The pause before it opens is ${formatWait(unlockInfo.waitMs)} and doubles every time.`
     + (unlockInfo.focus ? ' Home feed, Shorts and recommendations stay hidden.' : '');
 
-  document.body.classList.add('unlocking');
   needBtn.style.display = 'none';
   unlockPanel.classList.add('visible');
   stepReason.classList.add('visible');

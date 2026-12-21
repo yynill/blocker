@@ -18,57 +18,114 @@
             background: #000;
             color: #e8e8e8;
             height: 100vh;
-            display: flex;
-            align-items: center;
-            justify-content: center;
             overflow: hidden;
-            text-align: center;
         }
 
-        .wrap {
-            max-width: 100%;
-            width: 96%;
+        /* The image is the page. Wide images fill the screen; tall ones are
+           shown whole at full height, since cropping them to a wide screen
+           would throw most of the picture away. */
+        .backdrop {
+            position: fixed;
+            inset: 0;
+            background: #000 center / cover no-repeat;
+        }
+
+        .backdrop.tall {
+            background-size: contain;
+        }
+
+        .window {
+            position: fixed;
+            left: 50%;
+            bottom: 7vh;
+            transform: translateX(-50%);
+            width: min(440px, calc(100vw - 24px));
+            border-radius: 12px;
+            background: rgba(30, 30, 32, 0.78);
+            backdrop-filter: blur(28px) saturate(1.6);
+            border: 1px solid rgba(255, 255, 255, 0.14);
+            box-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.7), 0 28px 70px rgba(0, 0, 0, 0.6);
+            overflow: hidden;
+        }
+
+        .titlebar {
+            position: relative;
+            height: 38px;
+            display: flex;
+            align-items: center;
+            padding: 0 13px;
+            background: rgba(255, 255, 255, 0.05);
+            border-bottom: 1px solid rgba(0, 0, 0, 0.4);
+            cursor: grab;
+            user-select: none;
+            touch-action: none;
+        }
+
+        .window.dragging .titlebar {
+            cursor: grabbing;
+        }
+
+        .window.collapsed .titlebar {
+            border-bottom-color: transparent;
+        }
+
+        .lights {
+            display: flex;
+            gap: 8px;
+        }
+
+        .light {
+            width: 12px;
+            height: 12px;
+            padding: 0;
+            border: 0;
+            border-radius: 50%;
+            cursor: pointer;
+        }
+
+        .light.red { background: #ff5f57; }
+        .light.yellow { background: #febc2e; }
+        .light.off { background: rgba(255, 255, 255, 0.16); cursor: default; }
+        .light:hover:not(.off) { filter: brightness(1.2); }
+
+        .title {
+            position: absolute;
+            left: 80px;
+            right: 80px;
             text-align: center;
-            padding: 40px;
+            font-size: 13px;
+            font-weight: 600;
+            color: rgba(255, 255, 255, 0.55);
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+            pointer-events: none;
+        }
+
+        .window-body {
+            display: flex;
+            flex-direction: column;
+            gap: 16px;
+            padding: 20px;
+        }
+
+        .window.collapsed .window-body {
+            display: none;
         }
 
         h1 {
-            font-size: clamp(36px, 7vw, 108px);
-            line-height: 1;
+            font-size: 25px;
+            line-height: 1.15;
             font-weight: 800;
-            letter-spacing: -0.03em;
+            letter-spacing: -0.02em;
             color: #fff;
-            margin: 0 auto 32px;
-            text-align: center;
-        }
-
-        .blocked-image {
-            display: none;
-            max-width: 100%;
-            max-height: 38vh;
-            border-radius: 0;
-            margin: 0 auto 32px;
-        }
-
-        .blocked-image.visible {
-            display: block;
-        }
-
-        .domain {
-            font-size: 13px;
-            color: #4a4a4a;
-            font-family: monospace;
-            letter-spacing: 0.02em;
-            margin-bottom: 32px;
+            text-wrap: balance;
         }
 
         .saved-url-row {
             display: none;
             align-items: center;
-            justify-content: center;
             gap: 8px;
-            max-width: 100%;
-            margin-bottom: 24px;
         }
 
         .saved-url-row.visible {
@@ -76,86 +133,92 @@
         }
 
         .saved-url {
+            flex: 1;
+            min-width: 0;
             font-size: 12px;
-            font-family: monospace;
-            color: #777;
-            max-width: 60vw;
+            font-family: ui-monospace, monospace;
+            color: rgba(255, 255, 255, 0.45);
             overflow: hidden;
             text-overflow: ellipsis;
             white-space: nowrap;
             text-decoration: none;
-            cursor: pointer;
-        }
-
-        .saved-url:visited {
-            color: #777;
         }
 
         .saved-url:hover {
-            color: #ccc;
+            color: #fff;
             text-decoration: underline;
         }
 
         button {
-            padding: 12px 24px;
-            background: transparent;
-            color: #666;
+            padding: 9px 16px;
+            background: rgba(255, 255, 255, 0.09);
+            color: rgba(255, 255, 255, 0.85);
+            font: inherit;
             font-size: 13px;
-            border: 1px solid #333;
-            border-radius: 8px;
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            border-radius: 7px;
             cursor: pointer;
-            transition: color 0.15s, border-color 0.15s;
+            transition: background 0.15s, color 0.15s;
         }
 
         button:hover {
-            color: #ccc;
-            border-color: #555;
+            background: rgba(255, 255, 255, 0.16);
         }
 
         .copy-btn {
-            padding: 4px 10px;
+            padding: 3px 9px;
             font-size: 11px;
             flex-shrink: 0;
         }
 
         .copy-btn.copied {
-            color: #5cb85c;
-            border-color: #2d5a2d;
+            color: #5cd66a;
         }
 
         .actions {
             display: flex;
-            justify-content: center;
+            align-items: center;
+            justify-content: space-between;
             gap: 10px;
+        }
+
+        .close-btn {
+            background: #fff;
+            border-color: #fff;
+            color: #000;
+            font-weight: 600;
+        }
+
+        .close-btn:hover {
+            background: #dcdcdc;
         }
 
         /* Deliberately the quieter of the two buttons: leaving is the default. */
         .need-btn {
+            background: transparent;
             border-color: transparent;
-            color: #4a4a4a;
+            color: rgba(255, 255, 255, 0.45);
+        }
+
+        .need-btn:hover {
+            background: transparent;
+            color: #fff;
         }
 
         .unlock-panel {
             display: none;
-            flex-direction: column;
-            gap: 14px;
-            width: min(460px, 100%);
-            margin: 0 auto 24px;
-            padding: 22px;
-            border: 1px solid #262626;
-            border-radius: 12px;
-            background: #0c0c0c;
-            text-align: left;
+            padding-top: 16px;
+            border-top: 1px solid rgba(255, 255, 255, 0.1);
         }
 
         .unlock-panel.visible {
-            display: flex;
+            display: block;
         }
 
         .step {
             display: none;
             flex-direction: column;
-            gap: 14px;
+            gap: 12px;
         }
 
         .step.visible {
@@ -163,7 +226,7 @@
         }
 
         .panel-title {
-            font-size: 16px;
+            font-size: 14px;
             font-weight: 600;
             color: #fff;
         }
@@ -171,25 +234,25 @@
         .panel-note {
             font-size: 12px;
             line-height: 1.5;
-            color: #777;
+            color: rgba(255, 255, 255, 0.5);
         }
 
         .reason-input {
             width: 100%;
-            min-height: 64px;
-            padding: 10px 12px;
-            background: #111;
-            border: 1px solid #333;
-            border-radius: 8px;
-            color: #e8e8e8;
+            height: 62px;
+            padding: 9px 11px;
+            background: rgba(0, 0, 0, 0.35);
+            border: 1px solid rgba(255, 255, 255, 0.14);
+            border-radius: 7px;
+            color: #fff;
             font: inherit;
-            font-size: 14px;
+            font-size: 13px;
             resize: none;
         }
 
         .reason-input:focus {
             outline: none;
-            border-color: #666;
+            border-color: rgba(255, 255, 255, 0.45);
         }
 
         .durations {
@@ -199,28 +262,22 @@
 
         .durations button {
             flex: 1;
-            padding: 10px 0;
         }
 
         .durations button.selected {
+            background: rgba(255, 255, 255, 0.28);
+            border-color: rgba(255, 255, 255, 0.4);
             color: #fff;
-            border-color: #888;
-            background: #1c1c1c;
-        }
-
-        .primary-btn {
-            color: #ddd;
-            border-color: #555;
         }
 
         .primary-btn:disabled {
-            color: #444;
-            border-color: #262626;
+            color: rgba(255, 255, 255, 0.25);
+            background: rgba(255, 255, 255, 0.04);
             cursor: default;
         }
 
         .stated-reason {
-            font-size: 18px;
+            font-size: 16px;
             line-height: 1.35;
             color: #fff;
             overflow-wrap: anywhere;
@@ -228,7 +285,7 @@
 
         .progress-track {
             height: 4px;
-            background: #1c1c1c;
+            background: rgba(255, 255, 255, 0.12);
             border-radius: 2px;
             overflow: hidden;
         }
@@ -236,59 +293,57 @@
         .progress-fill {
             height: 100%;
             width: 0%;
-            background: #888;
+            background: #fff;
         }
 
-        .panel-error {
+        .panel-error:not(:empty) {
             font-size: 12px;
-            color: #d9534f;
-            min-height: 14px;
-        }
-
-        body.unlocking .blocked-image {
-            display: none;
-        }
-
-        body.unlocking h1 {
-            font-size: clamp(22px, 3vw, 40px);
-            color: #666;
-            margin-bottom: 20px;
+            color: #ff6b63;
         }
     </style>
 </head>
 
 <body>
-    <div class="wrap">
-        <img class="blocked-image" id="blocked-image" alt="" />
-        <h1 id="headline">You will die.</h1>
-        <p class="domain" id="domain-name"></p>
-        <div class="saved-url-row" id="saved-url-row">
-            <a class="saved-url" id="saved-url" href="#"></a>
-            <button class="copy-btn" id="copy-btn">Copy link</button>
-        </div>
-        <div class="unlock-panel" id="unlock-panel">
-            <div class="step" id="step-reason">
-                <div class="panel-title">What exactly are you here to do?</div>
-                <textarea class="reason-input" id="reason-input" spellcheck="false"
-                    placeholder="One concrete task, e.g. &quot;watch the geometry nodes tutorial for the gear model&quot;"></textarea>
-                <div class="durations" id="durations"></div>
-                <div class="panel-note" id="unlock-stats"></div>
-                <button class="primary-btn" id="reason-continue" disabled>Continue</button>
+    <div class="backdrop" id="backdrop"></div>
+    <div class="window" id="window">
+        <div class="titlebar" id="titlebar">
+            <div class="lights">
+                <button class="light red" id="close-light" title="Close this tab"></button>
+                <button class="light yellow" id="collapse-light" title="Hide the window to see the image"></button>
+                <span class="light off"></span>
             </div>
-            <div class="step" id="step-wait">
-                <div class="panel-note" id="wait-heading"></div>
-                <div class="stated-reason" id="stated-reason"></div>
-                <div class="progress-track">
-                    <div class="progress-fill" id="progress-fill"></div>
+            <div class="title" id="domain-name"></div>
+        </div>
+        <div class="window-body">
+            <h1 id="headline">You will die.</h1>
+            <div class="saved-url-row" id="saved-url-row">
+                <a class="saved-url" id="saved-url" href="#"></a>
+                <button class="copy-btn" id="copy-btn">Copy link</button>
+            </div>
+            <div class="unlock-panel" id="unlock-panel">
+                <div class="step" id="step-reason">
+                    <div class="panel-title">What exactly are you here to do?</div>
+                    <textarea class="reason-input" id="reason-input" spellcheck="false"
+                        placeholder="One concrete task, e.g. &quot;watch the geometry nodes tutorial for the gear model&quot;"></textarea>
+                    <div class="durations" id="durations"></div>
+                    <div class="panel-note" id="unlock-stats"></div>
+                    <button class="primary-btn" id="reason-continue" disabled>Continue</button>
                 </div>
-                <div class="panel-note" id="wait-label"></div>
-                <button class="primary-btn" id="go-btn" disabled>Open</button>
-                <div class="panel-error" id="panel-error"></div>
+                <div class="step" id="step-wait">
+                    <div class="panel-note" id="wait-heading"></div>
+                    <div class="stated-reason" id="stated-reason"></div>
+                    <div class="progress-track">
+                        <div class="progress-fill" id="progress-fill"></div>
+                    </div>
+                    <div class="panel-note" id="wait-label"></div>
+                    <button class="primary-btn" id="go-btn" disabled>Open</button>
+                    <div class="panel-error" id="panel-error"></div>
+                </div>
             </div>
-        </div>
-        <div class="actions">
-            <button id="close-btn">Close this tab</button>
-            <button class="need-btn" id="need-btn">I actually need this page</button>
+            <div class="actions">
+                <button class="close-btn" id="close-btn">Close this tab</button>
+                <button class="need-btn" id="need-btn">I actually need this page</button>
+            </div>
         </div>
     </div>
     <script src="blocked.js"></script>
