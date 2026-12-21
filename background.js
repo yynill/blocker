@@ -223,7 +223,15 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
                 chrome.storage.sync.get('unlockUntil'),
                 getSiteUnlocks(),
             ]);
-            sendResponse({ blocked: true, until: Math.max(unlockUntil, siteUnlocks[domain]?.until || 0) });
+            const now = Date.now();
+            const site = siteUnlocks[domain]?.until > now ? siteUnlocks[domain] : null;
+            const fullUntil = unlockUntil > now ? unlockUntil : 0;
+            const stats = await getSiteUnlockStats();
+            sendResponse({
+                blocked: true, domain, site, fullUntil,
+                until: Math.max(fullUntil, site?.until || 0),
+                today: { count: stats.count, minutes: stats.minutes },
+            });
         })();
         return true;
     } else if (message.action === 'getSiteUnlockInfo') {
